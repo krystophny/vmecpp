@@ -1314,3 +1314,54 @@ TEST(TestVmec, CurrentDensityEndsAtTheSmallestRadialResolution) {
     EXPECT_EQ(wout.currvmnc(mn, 2), interior_v) << "mn = " << mn;
   }
 }  // CurrentDensityEndsAtTheSmallestRadialResolution
+
+// Public axisymmetric data exercised through the 3D/asymmetric allocation path.
+TEST(TestVmec, InnerModeObserverUsesExistingIterationHandoff) {
+  auto source = ReadFile("vmecpp/test_data/solovev.json");
+  ASSERT_TRUE(source.ok());
+  auto indata = VmecINDATA::FromJson(*source);
+  ASSERT_TRUE(indata.ok());
+  indata->SetMpolNtor(9, 2);
+  indata->lasym = true;
+  auto zero_rbs = indata->rbc;
+  zero_rbs.setZero();
+  indata->rbs = zero_rbs;
+  auto zero_zbc = indata->zbs;
+  zero_zbc.setZero();
+  indata->zbc = zero_zbc;
+  auto zero_raxis_s = indata->raxis_c;
+  zero_raxis_s.setZero();
+  indata->raxis_s = zero_raxis_s;
+  auto zero_zaxis_c = indata->zaxis_s;
+  zero_zaxis_c.setZero();
+  indata->zaxis_c = zero_zaxis_c;
+  indata->ns_array = Eigen::VectorXi::Constant(1, 7);
+  indata->ftol_array = Eigen::VectorXd::Constant(
+      1, indata->ftol_array(indata->ftol_array.size() - 1));
+  indata->niter_array = Eigen::VectorXi::Constant(
+      1, indata->niter_array(indata->niter_array.size() - 1));
+  int callbacks = 0;
+  ::testing::internal::CaptureStderr();
+  const auto output = vmecpp::run(
+      *indata, std::nullopt, 1, vmecpp::OutputMode::kSilent, nullptr, false,
+      [&callbacks](const vmecpp::SolverState&) { return ++callbacks < 2; });
+  const std::string diagnostic = ::testing::internal::GetCapturedStderr();
+  ASSERT_TRUE(output.ok());
+  ASSERT_EQ(callbacks, 2);
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  for (const char* stage :
+       {"geometry_force_entry", "geometry_force_input_masked",
+        "assembled_fourier", "decomposed", "constrained_geometry_masked",
+        "after_m1_preconditioner", "rz_matrix_assembled",
+        "after_rz_preconditioner", "after_lambda_preconditioner",
+        "preconditioned_geometry_masked", "geometry_before_update",
+        "velocity_before_update", "geometry_after_update",
+        "velocity_after_update"}) {
+    EXPECT_NE(diagnostic.find(stage), std::string::npos) << stage;
+  }
+  EXPECT_NE(diagnostic.find("VMEC_INNER_END_V1 1 0 112 0"), std::string::npos);
+  EXPECT_NE(diagnostic.find("VMEC_INNER_END_V1 2 0 112 0"), std::string::npos);
+#else
+  EXPECT_EQ(diagnostic.find("VMEC_INNER_"), std::string::npos);
+#endif
+}

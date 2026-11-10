@@ -480,6 +480,9 @@ absl::StatusOr<bool> IdealMhdModel::update(
     m_decomposed_x.maskGeometryAbove(s_.mpolGeometry, s_.ntorGeometry);
   }
 
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  ObserveInnerModes("geometry_force_input_masked", m_decomposed_x);
+#endif
   // preprocess Fourier coefficients of geometry
   m_decomposed_x.decomposeInto(m_physical_x, m_p_.scalxc);
   if (checkpoint == VmecCheckpoint::FOURIER_GEOMETRY_TO_START_WITH &&
@@ -929,12 +932,18 @@ absl::StatusOr<bool> IdealMhdModel::update(
   }
 
   forcesToFourier(m_physical_f);
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  ObserveInnerModes("assembled_fourier", m_physical_f);
+#endif
   if (checkpoint == VmecCheckpoint::FWD_DFT_FORCES &&
       iter2 >= iterations_before_checkpointing) {
     return true;
   }
 
   m_physical_f.decomposeInto(m_decomposed_f, m_p_.scalxc);
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  ObserveInnerModes("decomposed", m_decomposed_f);
+#endif
 
   // ----- start of residue
 
@@ -964,6 +973,9 @@ absl::StatusOr<bool> IdealMhdModel::update(
     m_decomposed_f.maskGeometryAbove(s_.mpolGeometry, s_.ntorGeometry);
   }
 
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  ObserveInnerModes("constrained_geometry_masked", m_decomposed_f);
+#endif
   if (checkpoint == VmecCheckpoint::PHYSICAL_FORCES &&
       iter2 >= iterations_before_checkpointing) {
     return true;
@@ -1005,12 +1017,18 @@ absl::StatusOr<bool> IdealMhdModel::update(
   // PERFORM PRECONDITIONING AND COMPUTE RESIDUES
 
   applyM1Preconditioner(m_decomposed_f);
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  ObserveInnerModes("after_m1_preconditioner", m_decomposed_f);
+#endif
   if (checkpoint == VmecCheckpoint::APPLY_M1_PRECONDITIONER &&
       iter2 >= iterations_before_checkpointing) {
     return true;
   }
 
   assembleRZPreconditioner();
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  ObserveInnerModes("rz_matrix_assembled", m_decomposed_f, true);
+#endif
   if (checkpoint == VmecCheckpoint::ASSEMBLE_RZ_PRECONDITIONER &&
       iter2 >= iterations_before_checkpointing) {
     return true;
@@ -1021,7 +1039,13 @@ absl::StatusOr<bool> IdealMhdModel::update(
     return status;
   }
 
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  ObserveInnerModes("after_rz_preconditioner", m_decomposed_f, false, true);
+#endif
   applyLambdaPreconditioner(m_decomposed_f);
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  ObserveInnerModes("after_lambda_preconditioner", m_decomposed_f);
+#endif
   if (checkpoint == VmecCheckpoint::APPLY_RADIAL_PRECONDITIONER &&
       iter2 >= iterations_before_checkpointing) {
     return true;
@@ -1034,6 +1058,9 @@ absl::StatusOr<bool> IdealMhdModel::update(
     m_decomposed_f.maskGeometryAbove(s_.mpolGeometry, s_.ntorGeometry);
   }
 
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  ObserveInnerModes("preconditioned_geometry_masked", m_decomposed_f);
+#endif
   Eigen::Vector3d localFResPrecd;
   localFResPrecd.setZero();
   m_decomposed_f.residuals(localFResPrecd, true);
@@ -2518,6 +2545,23 @@ void IdealMhdModel::deAliasConstraintForce() {
   vmecpp::deAliasConstraintForce(r_, t_, s_, faccon, tcon, gConEff, gsc, gcs,
                                  gcc, gss, gConAsym, refl, gCon);
 }
+
+#ifdef VMECPP_CAPTURE_INNER_MODES
+void IdealMhdModel::ObserveInnerModes(const char* stage,
+                                      const FourierCoeffs& coefficients,
+                                      bool rz_matrix, bool lambda) {
+  auto view = [](const Eigen::VectorXd& values) {
+    return std::span<const double>(values.data(), values.size());
+  };
+  const std::span<const double> empty;
+  inner_mode_trace_.Capture(
+      stage, coefficients, r_, s_, m_p_.scalxc, m_p_.phipF, constants_.lamscale,
+      rz_matrix ? view(ar) : empty, rz_matrix ? view(dr) : empty,
+      rz_matrix ? view(br) : empty, rz_matrix ? view(az) : empty,
+      rz_matrix ? view(dz) : empty, rz_matrix ? view(bz) : empty,
+      lambda ? view(lambdaPreconditioner) : empty);
+}
+#endif
 
 // add constraint force to MHD force
 void IdealMhdModel::assembleTotalForces() {

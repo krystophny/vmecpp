@@ -87,7 +87,7 @@ cc_library(
     # this branch so the bazel sandbox can see them. The Enzyme JVP entry point
     # (exact_force_jvp.cc) is built only by the CMake VMECPP_ENABLE_ENZYME path,
     # not by bazel; its use in ideal_mhd_model.cc is guarded by that define.
-    hdrs = ["ideal_mhd_model.h", "dft_data.h"] + glob([
+    hdrs = ["ideal_mhd_model.h", "dft_data.h", "inner_mode_observation.h"] + glob([
         "*_kernel.h",
         "local_force_composition.h",
         "exact_force_jvp.h",
@@ -102,6 +102,7 @@ cc_library(
         "//vmecpp/common/sizes:sizes",
         "//vmecpp/common/fourier_basis_fast_poloidal",
         "//vmecpp/vmec/boundaries:boundaries",
+        "//vmecpp/vmec/fourier_coefficients:fourier_coefficients",
         "//vmecpp/vmec/fourier_geometry:fourier_geometry",
         "//vmecpp/vmec/fourier_forces:fourier_forces",
         "//vmecpp/vmec/radial_profiles:radial_profiles",
@@ -153,5 +154,19 @@ cc_binary(
         "//vmecpp/vmec/radial_profiles:radial_profiles",
         "@eigen",
         "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_test(
+    name = "inner_mode_observation_test",
+    srcs = ["inner_mode_observation_test.cc"],
+    size = "small",
+    deps = [
+        ":ideal_mhd_model",
+        "//vmecpp/common/flow_control:flow_control",
+        "//vmecpp/common/sizes:sizes",
+        "//vmecpp/vmec/fourier_forces:fourier_forces",
+        "//vmecpp/vmec/radial_partitioning:radial_partitioning",
+        "@googletest//:gtest_main",
     ],
 )

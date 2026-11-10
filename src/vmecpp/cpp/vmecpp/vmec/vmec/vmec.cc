@@ -1752,6 +1752,10 @@ absl::StatusOr<bool> Vmec::Evolve(VmecCheckpoint checkpoint,
   const double b1 = 1.0 - dtau;
   const double fac = 1.0 / (1.0 + dtau);
 
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  m_[thread_id]->inner_mode_trace_.Damping(time_step, otav, dtau, b1, fac,
+                                           invTau_);
+#endif
   // THIS IS THE TIME-STEP ALGORITHM. IT IS ESSENTIALLY A CONJUGATE
   // GRADIENT METHOD, WITHOUT THE LINE SEARCHES (FLETCHER-REEVES),
   // BASED ON A METHOD GIVEN BY P. GARABEDIAN
@@ -1780,6 +1784,12 @@ void Vmec::NotifyIterationCallback(int iter2, RestartReason restart_reason,
       .half_grid = HalfGridState(),
       .curr_h = EnclosedCurrent(),
   };
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  for (auto& model : m_) {
+    model->inner_mode_trace_.Emit(std::clog, fc_,
+                                  model->forceEvaluationCount());
+  }
+#endif
   const Eigen::Index num_current = state.curr_h.size();
   const bool keep_going = iteration_callback_(state);
 
@@ -1916,6 +1926,17 @@ absl::StatusOr<bool> Vmec::UpdateForwardModel(
     VmecCheckpoint checkpoint, int iterations_before_checkpointing,
     int thread_id) {
   bool need_restart = false;
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  auto& trace = m_[thread_id]->inner_mode_trace_;
+  trace.Reset(static_cast<bool>(iteration_callback_), iter2_, multigrid_step_,
+              thread_id, fc_.ns, s_.nfp, s_.mpolGeometry, s_.ntorGeometry,
+              static_cast<int>(fc_.restart_reason), fc_.ijacob,
+              vacuum_pressure_state_ >= VacuumPressureState::kInitialized);
+  trace.PriorDamping(fc_.fsq, invTau_, iter2_ > iter1_);
+  trace.Capture("geometry_force_entry", *decomposed_x_[thread_id],
+                *r_[thread_id], s_, p_[thread_id]->scalxc, p_[thread_id]->phipF,
+                constants_.lamscale);
+#endif
 
   absl::StatusOr<bool> reached_checkpoint = m_[thread_id]->update(
       *decomposed_x_[thread_id], *physical_x_[thread_id],
@@ -1923,6 +1944,9 @@ absl::StatusOr<bool> Vmec::UpdateForwardModel(
       last_preconditioner_update_, last_full_update_nestor_, fc_, iter1_,
       iter2_, checkpoint, iterations_before_checkpointing, verbose_,
       always_fix_m1_gauge_);
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  trace.ForceResult(need_restart, last_preconditioner_update_);
+#endif
   if (!reached_checkpoint.ok()) {
     return reached_checkpoint;
   }
@@ -2011,11 +2035,29 @@ void Vmec::PerformTimeStep(double fac, double b1, double time_step,
     *last_evaluated_x_[thread_id] = *decomposed_x_[thread_id];
   }
 
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  auto& trace = m_[thread_id]->inner_mode_trace_;
+  const auto& profiles = *p_[thread_id];
+  trace.Capture("geometry_before_update", *decomposed_x_[thread_id],
+                *r_[thread_id], s_, profiles.scalxc, profiles.phipF,
+                constants_.lamscale);
+  trace.Capture("velocity_before_update", *decomposed_v_[thread_id],
+                *r_[thread_id], s_, profiles.scalxc, profiles.phipF,
+                constants_.lamscale);
+#endif
   performTimeStep(s_, fc_, *r_[thread_id], fac, b1, time_step,
                   /*m_decomposed_x=*/*decomposed_x_[thread_id],
                   /*m_decomposed_v=*/*decomposed_v_[thread_id],
                   *decomposed_f_[thread_id],
                   /*m_h_=*/h_);
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  trace.Capture("geometry_after_update", *decomposed_x_[thread_id],
+                *r_[thread_id], s_, profiles.scalxc, profiles.phipF,
+                constants_.lamscale);
+  trace.Capture("velocity_after_update", *decomposed_v_[thread_id],
+                *r_[thread_id], s_, profiles.scalxc, profiles.phipF,
+                constants_.lamscale);
+#endif
 
 #ifdef _OPENMP
 #pragma omp barrier

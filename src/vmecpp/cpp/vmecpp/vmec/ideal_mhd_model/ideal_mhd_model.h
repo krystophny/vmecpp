@@ -27,6 +27,9 @@
 #include "vmecpp/vmec/handover_storage/handover_storage.h"
 #include "vmecpp/vmec/ideal_mhd_model/dft_toroidal.h"
 #include "vmecpp/vmec/ideal_mhd_model/local_force_composition.h"
+#ifdef VMECPP_CAPTURE_INNER_MODES
+#include "vmecpp/vmec/ideal_mhd_model/inner_mode_observation.h"
+#endif
 #ifdef VMECPP_USE_FFTX
 #include "vmecpp/vmec/ideal_mhd_model/fft_toroidal.h"
 #endif
@@ -603,6 +606,12 @@ class IdealMhdModel {
   Eigen::VectorXd fzcon_asym_e, fzcon_asym_o;
 
  private:
+#ifdef VMECPP_CAPTURE_INNER_MODES
+  friend class Vmec;
+  detail::InnerModeTrace inner_mode_trace_;
+  void ObserveInnerModes(const char* stage, const FourierCoeffs& coefficients,
+                         bool rz_matrix = false, bool lambda = false);
+#endif
   FlowControl& m_fc_;
   const Sizes& s_;
   const FourierBasisFastPoloidal& t_;

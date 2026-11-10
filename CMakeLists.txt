@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.15)
 project(vmecpp C CXX)
 
+option(VMECPP_CAPTURE_INNER_MODES "Scratch passive inner-mode observation" OFF)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # No C++ modules are used; the scan's flags break ccache with GCC 14.
@@ -340,6 +342,9 @@ function(vmecpp_add_core target)
   # We multithread at the outer loop level, not for the individual Eigen operations
   # https://libeigen.gitlab.io/eigen/docs-3.3/TopicMultiThreading.html
   target_compile_definitions(${target} PRIVATE EIGEN_DONT_PARALLELIZE)
+  if(VMECPP_CAPTURE_INNER_MODES)
+    target_compile_definitions(${target} PUBLIC VMECPP_CAPTURE_INNER_MODES)
+  endif()
 endfunction()
 
 # FFTX (SPIRAL-generated batched IPRDFT/PRDFT) for the toroidal FFT hot path.

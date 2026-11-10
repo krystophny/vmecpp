@@ -6,5 +6,6 @@ list (APPEND vmecpp_sources
   ${CMAKE_CURRENT_SOURCE_DIR}/fft_toroidal.cc
   ${CMAKE_CURRENT_SOURCE_DIR}/ideal_mhd_model.cc
   ${CMAKE_CURRENT_SOURCE_DIR}/ideal_mhd_model.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/inner_mode_observation.h
 )
 set (vmecpp_sources "${vmecpp_sources}" PARENT_SCOPE)
